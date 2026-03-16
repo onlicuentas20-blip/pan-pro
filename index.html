@@ -1,0 +1,519 @@
+
+<!DOCTYPE html>
+
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MAX Panel</title>
+
+<style>
+
+body{
+margin:0;
+font-family:'Segoe UI',sans-serif;
+background:linear-gradient(135deg,#141e30,#243b55);
+color:white;
+}
+
+header{
+padding:18px;
+text-align:center;
+background:rgba(0,0,0,0.3);
+font-weight:bold;
+font-size:20px;
+}
+
+.container{
+max-width:1100px;
+margin:auto;
+padding:25px;
+}
+
+.card{
+background:#1e1e1e;
+padding:20px;
+border-radius:15px;
+margin-bottom:20px;
+box-shadow:0 8px 20px rgba(0,0,0,0.4);
+}
+
+input{
+width:100%;
+padding:10px;
+margin:6px 0;
+border:none;
+border-radius:8px;
+}
+
+button{
+padding:8px 12px;
+border:none;
+border-radius:8px;
+font-weight:bold;
+cursor:pointer;
+margin-right:5px;
+}
+
+.btn-save{background:#00c853;color:white;}
+.btn-edit{background:#ff9800;color:white;}
+.btn-del{background:#d50000;color:white;}
+.btn-view{background:#2196f3;color:white;}
+.btn-up{background:#673ab7;color:white;}
+.btn-down{background:#009688;color:white;}
+.btn-star{background:#ffd600;color:black;}
+
+.lista{
+display:flex;
+justify-content:space-between;
+align-items:center;
+background:#252525;
+padding:10px;
+border-radius:10px;
+margin:6px 0;
+}
+
+.tag{
+background:#00bcd4;
+padding:3px 8px;
+border-radius:6px;
+font-size:12px;
+margin-left:8px;
+}
+
+.destacado{
+color:#ffd600;
+margin-left:6px;
+}
+
+.modal{
+position:fixed;
+inset:0;
+background:rgba(0,0,0,0.6);
+display:none;
+align-items:center;
+justify-content:center;
+}
+
+.modalBox{
+background:#1e1e1e;
+padding:20px;
+border-radius:15px;
+width:90%;
+max-width:500px;
+}
+
+</style>
+
+</head>
+<body>
+
+<header>🔥 MAX PANEL PROMOS</header>
+
+<div class="container">
+
+<div id="loginCard" class="card">
+<h3>Acceso</h3>
+<input type="password" id="pinInput" placeholder="PIN">
+<button class="btn-save" id="btnLogin">Entrar</button>
+</div>
+
+<div id="panel" style="display:none;">
+
+<div class="card">
+<h3>Crear Nueva Promo</h3>
+
+<input id="nombre" placeholder="Nombre servicio">
+<input id="imagen" placeholder="URL imagen (opcional)">
+<input id="p1" placeholder="Precio 1 mes">
+<input id="p2" placeholder="Precio 2 meses">
+<input id="p3" placeholder="Precio 3 meses">
+<input id="etiqueta" placeholder="Etiqueta (OFERTA, NUEVO, etc)">
+<input type="datetime-local" id="fecha">
+
+<button class="btn-save" id="btnCrear">Crear</button>
+
+</div>
+
+<div class="card">
+
+<h3>📢 Promociones ACTIVAS</h3>
+<div id="activas"></div>
+
+</div>
+
+<div class="card">
+
+<h3>📂 Historial / Todas</h3>
+<div id="lista"></div>
+
+</div>
+
+</div>
+
+</div>
+
+<div id="modalEditar" class="modal">
+<div class="modalBox">
+
+<h3>Editar Promo</h3>
+
+<input id="e_nombre">
+<input id="e_imagen">
+<input id="e_p1" placeholder="Precio 1 mes">
+<input id="e_p2" placeholder="Precio 2 meses">
+<input id="e_p3" placeholder="Precio 3 meses">
+<input id="e_etiqueta" placeholder="Etiqueta">
+<input type="datetime-local" id="e_fecha">
+
+<button class="btn-save" id="btnGuardarEdicion">Guardar</button> <button onclick="cerrarModal()">Cancelar</button>
+
+</div>
+</div>
+
+<script type="module">
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-app.js";
+
+import {
+getFirestore,
+collection,
+addDoc,
+getDocs,
+deleteDoc,
+doc,
+updateDoc,
+Timestamp
+}
+
+from "https://www.gstatic.com/firebasejs/12.9.0/firebase-firestore.js";
+
+
+const firebaseConfig = {
+
+apiKey:"AIzaSyDAsRpDDtBkMMgIAGXfSXjwn-QbUOd6jQ0",
+authDomain:"promociones-2e66a.firebaseapp.com",
+projectId:"promociones-2e66a"
+
+};
+
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+
+let cachePromos = [];
+let editId = null;
+
+btnLogin.onclick = ()=>{
+
+if(pinInput.value==="maxilow"){
+
+loginCard.style.display="none";
+panel.style.display="block";
+
+cargarPromos();
+
+}
+
+else{
+
+alert("PIN incorrecto");
+
+}
+
+};
+
+
+btnCrear.onclick = async()=>{
+
+const precios = armarPrecios(p1.value,p2.value,p3.value);
+
+const orden = Date.now();
+
+await addDoc(collection(db,"promos"),{
+
+nombre:nombre.value,
+imagen:imagen.value || "",
+precio:precios,
+fechaFin:Timestamp.fromDate(new Date(fecha.value)),
+activo:true,
+orden:orden,
+destacada:false
+
+});
+
+limpiar();
+
+cargarPromos();
+
+};
+
+
+async function cargarPromos(){
+
+const snap = await getDocs(collection(db,"promos"));
+
+cachePromos = [];
+
+activas.innerHTML="";
+lista.innerHTML="";
+
+snap.forEach(d=>{
+
+const data=d.data();
+data.id=d.id;
+
+cachePromos.push(data);
+
+});
+
+
+const ahora = Date.now();
+
+let activasArr = cachePromos.filter(p=>p.fechaFin.seconds*1000 > ahora);
+
+
+activasArr.sort((a,b)=>{
+
+if(a.destacada) return -1;
+if(b.destacada) return 1;
+
+const oa = a.orden || 999999;
+const ob = b.orden || 999999;
+
+return oa - ob;
+
+});
+
+
+activasArr.forEach((p,i)=>renderActiva(p,i,activasArr.length));
+
+
+cachePromos.forEach(p=>renderHistorial(p));
+
+}
+
+
+function renderActiva(p,i,total){
+
+const orden = i+1;
+
+const star = p.destacada ? `<span class="destacado">⭐</span>` : "";
+
+
+const up = i>0 ? `<button class="btn-up" onclick="subir('${p.id}')">⬆</button>` : "";
+
+const down = i<total-1 ? `<button class="btn-down" onclick="bajar('${p.id}')">⬇</button>` : "";
+
+
+activas.innerHTML += `
+
+<div class="lista">
+
+<span>${orden}. ${p.nombre} ${star}</span>
+
+<div>
+
+${up}
+${down}
+
+<button class="btn-star" onclick="destacar('${p.id}')">⭐</button>
+
+<button class="btn-view" onclick="verPromo('${p.id}')">Ver</button>
+
+<button class="btn-edit" onclick="abrirEditar('${p.id}')">Editar</button>
+
+<button class="btn-del" onclick="eliminarPromo('${p.id}')">Eliminar</button>
+
+</div>
+
+</div>
+
+`;
+
+}
+
+
+function renderHistorial(p){
+
+lista.innerHTML += `
+
+<div class="lista">
+
+<span>${p.nombre}</span>
+
+<div>
+
+<button class="btn-view" onclick="verPromo('${p.id}')">Ver</button>
+
+<button class="btn-edit" onclick="abrirEditar('${p.id}')">Editar</button>
+
+<button class="btn-del" onclick="eliminarPromo('${p.id}')">Eliminar</button>
+
+</div>
+
+</div>
+
+`;
+
+}
+
+
+window.subir = async function(id){
+
+const actual = cachePromos.find(p=>p.id===id);
+
+const activas = cachePromos
+.filter(p=>p.fechaFin.seconds*1000 > Date.now())
+.sort((a,b)=>a.orden-b.orden);
+
+const index = activas.findIndex(p=>p.id===id);
+
+if(index<=0) return;
+
+const anterior = activas[index-1];
+
+const ordenTemp = actual.orden;
+
+await updateDoc(doc(db,"promos",actual.id),{orden:anterior.orden});
+await updateDoc(doc(db,"promos",anterior.id),{orden:ordenTemp});
+
+cargarPromos();
+
+}
+
+
+window.bajar = async function(id){
+
+const activas = cachePromos
+.filter(p=>p.fechaFin.seconds*1000 > Date.now())
+.sort((a,b)=>a.orden-b.orden);
+
+const index = activas.findIndex(p=>p.id===id);
+
+if(index===-1 || index===activas.length-1) return;
+
+const actual = activas[index];
+const siguiente = activas[index+1];
+
+const ordenTemp = actual.orden;
+
+await updateDoc(doc(db,"promos",actual.id),{orden:siguiente.orden});
+await updateDoc(doc(db,"promos",siguiente.id),{orden:ordenTemp});
+
+cargarPromos();
+
+}
+
+
+window.destacar = async function(id){
+
+const promo = cachePromos.find(p=>p.id===id);
+
+await updateDoc(doc(db,"promos",id),{
+destacada: !promo.destacada
+});
+
+cargarPromos();
+
+}
+
+
+window.verPromo = function(id){
+
+const p = cachePromos.find(x=>x.id===id);
+
+alert(p.nombre + "\n\n" + p.precio);
+
+}
+
+
+window.abrirEditar = function(id){
+
+const p = cachePromos.find(x=>x.id===id);
+
+editId=id;
+
+
+e_nombre.value=p.nombre;
+e_imagen.value=p.imagen||"";
+
+const fechaISO=new Date(p.fechaFin.seconds*1000).toISOString().slice(0,16);
+
+e_fecha.value=fechaISO;
+
+modalEditar.style.display="flex";
+
+}
+
+
+btnGuardarEdicion.onclick = async()=>{
+
+const precios = armarPrecios(e_p1.value,e_p2.value,e_p3.value);
+
+await updateDoc(doc(db,"promos",editId),{
+
+nombre:e_nombre.value,
+imagen:e_imagen.value || "",
+precio:precios,
+fechaFin:Timestamp.fromDate(new Date(e_fecha.value))
+
+});
+
+cerrarModal();
+
+cargarPromos();
+
+};
+
+
+window.cerrarModal = function(){
+
+modalEditar.style.display="none";
+
+};
+
+
+window.eliminarPromo = async function(id){
+
+if(confirm("Eliminar promo?")){
+
+await deleteDoc(doc(db,"promos",id));
+
+cargarPromos();
+
+}
+
+};
+
+
+function armarPrecios(a,b,c){
+
+let t="";
+
+if(a) t+="1 mes $"+a+"\n";
+if(b) t+="2 meses $"+b+"\n";
+if(c) t+="3 meses $"+c;
+
+return t;
+
+}
+
+
+function limpiar(){
+
+nombre.value="";
+imagen.value="";
+p1.value="";
+p2.value="";
+p3.value="";
+etiqueta.value="";
+fecha.value="";
+
+}
+
+</script>
+
+</body>
+</html>
